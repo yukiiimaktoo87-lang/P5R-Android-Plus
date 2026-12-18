@@ -34,6 +34,12 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
 
+      - name: Cache Ryubing source
+        uses: actions/cache@v4
+        with:
+          path: private/ryubing-cache
+          key: ryubing-a82350bb77
+
       - name: Build dependencies
         run: |
           sudo apt-get update -qq
@@ -42,8 +48,18 @@ jobs:
           git clone --depth 1 --branch v1.4.357 \
             https://github.com/KhronosGroup/Vulkan-Headers private/third_party/Vulkan-Headers-1.4.357
           mkdir -p private/third_party/ryubing
-          curl -fsSL -o private/third_party/ryubing.tar.gz \
-            https://codeberg.org/Software_arch/Ryubing/archive/a82350bb77.tar.gz
+          # Codeberg often answers 504 when busy: reuse the cached copy, otherwise retry for a while
+          if [ ! -s private/ryubing-cache/ryubing.tar.gz ]; then
+            mkdir -p private/ryubing-cache
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              if curl -fsSL --connect-timeout 30 --max-time 300 -o private/ryubing-cache/ryubing.tar.gz \
+                  https://codeberg.org/Software_arch/Ryubing/archive/a82350bb77.tar.gz; then break; fi
+              echo "Codeberg download failed (attempt $i), retrying in 30s..."
+              rm -f private/ryubing-cache/ryubing.tar.gz
+              sleep 30
+            done
+          fi
+          cp private/ryubing-cache/ryubing.tar.gz private/third_party/ryubing.tar.gz
           tar -xzf private/third_party/ryubing.tar.gz -C private/third_party/ryubing --strip-components=1
           rm private/third_party/ryubing.tar.gz
 

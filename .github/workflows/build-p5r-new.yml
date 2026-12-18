@@ -1,4 +1,6 @@
-# Build APK Persona 5 Royal Android lewat GitHub Actions.
+# Build APK Persona 5 Royal Android lewat GitHub Actions, langsung dari file ZIP source.
+# Taruh zip (nama diawali p5r-glass-source, misalnya p5r-glass-source.zip) di folder paling luar repo.
+# Isi repo yang lain tidak dipakai, jadi file yang tidak terupload atau versi lama tidak mengganggu.
 # Jalankan manual: tab Actions -> "Build P5R Android APK (New)" -> Run workflow.
 # Hanya manual, supaya tidak ikut jalan bareng workflow lama saat push.
 # Hasil: file p5r.apk di bagian "Artifacts" pada halaman run yang selesai.
@@ -16,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  VULKAN_SDK: ${{ github.workspace }}/private/third_party/Vulkan-Headers-1.4.357
+  VULKAN_SDK: ${{ github.workspace }}/proj/private/third_party/Vulkan-Headers-1.4.357
   RYUBING_URL: https://codeberg.org/Software_arch/Ryubing/archive/a82350bb77.tar.gz
 
 jobs:
@@ -25,26 +27,51 @@ jobs:
     timeout-minutes: 120
 
     steps:
-      # 1. Ambil source dan cek kelengkapannya --------------------------------
+      # 1. Ambil zip source dan ekstrak ---------------------------------------
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Ekstrak source dari zip
+        run: |
+          zip_file="$(ls -1 p5r-glass-source*.zip 2>/dev/null | head -n 1 || true)"
+          if [ -z "$zip_file" ]; then
+            echo "::error::Zip source tidak ketemu. Upload p5r-glass-source.zip ke folder paling luar repo."
+            exit 1
+          fi
+          echo "Memakai: $zip_file"
+          rm -rf proj tmp_extract
+          mkdir proj tmp_extract
+          unzip -q "$zip_file" -d tmp_extract
+          shopt -s dotglob
+          # Kalau zip punya satu folder pembungkus, ambil isinya saja.
+          if [ "$(ls -1A tmp_extract | wc -l)" = 1 ] && [ -d tmp_extract/* ]; then
+            mv tmp_extract/*/* proj/
+          else
+            mv tmp_extract/* proj/
+          fi
+          rm -rf tmp_extract
+          ls proj | head -20
+
       - name: Periksa file penting
+        working-directory: proj
         run: |
           missing=0
           for f in \
             CMakeLists.txt \
             games/p5r/game.cpp \
+            games/p5r/AndroidManifest.xml \
             games/p5r/tools/build_android.sh \
             games/p5r/tools/build_harness_android.sh \
             android/res/values/styles.xml \
+            games/p5r/icon/res/mipmap-xxhdpi/ic_launcher.png \
             $(for n in ControlsEditor GameActivity ImportActivity Importer Lang LangId Launcher \
                        LogProvider P5BackgroundView P5Feedback P5Theme P5VideoLayer P5Views \
                        PauseActivity SaveFiles; do
                 echo "games/p5r/java/io/github/p5rrecomp/$n.java"
               done); do
-            if [ ! -f "$f" ]; then echo "::error::File tidak ada di repo: $f"; missing=1; fi
+            if [ ! -f "$f" ]; then echo "::error::File tidak ada di zip: $f"; missing=1; fi
           done
+          grep -o 'android:label="[^"]*"' games/p5r/AndroidManifest.xml | head -1
           [ -f android/res/raw/p5_bg.mp4 ] && echo "Video latar: ada" || echo "Video latar: tidak ada (launcher pakai latar biasa)"
           exit $missing
 
@@ -76,10 +103,11 @@ jobs:
         id: ryubing-cache
         uses: actions/cache@v4
         with:
-          path: private/ryubing-cache
+          path: proj/private/ryubing-cache
           key: ryubing-a82350bb77
 
       - name: Unduh Vulkan-Headers
+        working-directory: proj
         run: |
           mkdir -p private/third_party
           for i in 1 2 3 4 5; do
@@ -93,6 +121,7 @@ jobs:
           echo "::error::Vulkan-Headers gagal diunduh"; exit 1
 
       - name: Unduh Ryubing (Codeberg sering 504, jadi diulang)
+        working-directory: proj
         run: |
           mkdir -p private/ryubing-cache private/third_party/ryubing
           if [ ! -s private/ryubing-cache/ryubing.tar.gz ]; then
@@ -111,6 +140,7 @@ jobs:
 
       # 4. Build --------------------------------------------------------------
       - name: Build penerjemah shader
+        working-directory: proj
         run: >
           docker run --rm -v "$PWD:/src" -w /src
           mcr.microsoft.com/dotnet/sdk:10.0
@@ -143,6 +173,7 @@ jobs:
           fi
 
       - name: Build APK
+        working-directory: proj
         run: bash games/p5r/tools/build_android.sh
 
       # 5. Simpan hasil -------------------------------------------------------
@@ -150,5 +181,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: p5r-apk-new
-          path: private/p5r/apk_nce/p5r.apk
+          path: proj/private/p5r/apk_nce/p5r.apk
           if-no-files-found: error

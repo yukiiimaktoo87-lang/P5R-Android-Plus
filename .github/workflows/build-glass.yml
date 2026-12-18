@@ -40,6 +40,9 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
 
+      - name: Glass touch buttons (rebuild the overlay shader; the old look stays if this fails)
+        run: python3 tools/regen_overlay.py || echo "::warning::touch overlay shader not regenerated, old button look kept"
+
       - name: Build dependencies
         run: |
           sudo apt-get update -qq

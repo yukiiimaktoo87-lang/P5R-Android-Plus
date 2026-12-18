@@ -16,6 +16,9 @@ final class Lang {
     private static final Map<String, String[]> TABLE = new HashMap<>();
     private static final String DEVICE = device();
 
+    /** Launcher texts in Indonesian (LangId) take priority whenever a translation exists. */
+    private static final boolean FORCE_ID = true;
+
     private Lang() {}
 
     /** The device's language as one of es, en and the table's columns (anything else: en). */
@@ -35,6 +38,10 @@ final class Lang {
     }
 
     static String t(String spanish, String english) {
+        if (FORCE_ID || DEVICE.equals("id")) {
+            String id = LangId.get(english);
+            if (id != null) return id;
+        }
         if (DEVICE.equals("es")) return spanish;
         if (DEVICE.equals("en")) return english;
         String[] row = TABLE.get(english);

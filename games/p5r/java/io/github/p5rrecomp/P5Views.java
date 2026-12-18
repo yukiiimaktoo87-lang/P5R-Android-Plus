@@ -86,7 +86,8 @@ final class P5Views {
         @Override
         protected void onMeasure(int wSpec, int hSpec) {
             int w = MeasureSpec.getSize(wSpec);
-            int h = P5Theme.dpx(getContext(), 58);
+            int h = MeasureSpec.getSize(hSpec);
+            if (h <= 0) h = P5Theme.dpx(getContext(), 42);
             setMeasuredDimension(w, h);
         }
 
@@ -94,19 +95,32 @@ final class P5Views {
         protected void onDraw(Canvas c) {
             float d = P5Theme.dp(getContext(), 1f);
             float w = getWidth(), h = getHeight();
-            P5Theme.roundedPath(bgSlash, 0, 3 * d, w - 8 * d, h - 5 * d);
-            P5Theme.softShadow(c, boxPaint, bgSlash, 0, 2.5f * d);
-            P5Theme.glass(c, boxPaint, bgSlash, 3 * d, h - 5 * d, true, false, d);
-            float cx = (w - 8 * d) * 0.5f;
+            String[] ch = {"P", "5", "R"};
+            int[] bg = {Color.rgb(246, 245, 240), Color.rgb(232, 24, 48), Color.rgb(12, 12, 14)};
+            int[] fg = {Color.rgb(12, 12, 14), Color.WHITE, Color.WHITE};
+            float[] rot = {-5f, 3f, -3f};
+            float tw = 28f * d, th = 33f * d;
+            float gap = 3f * d;
+            float x0 = 4f * d + tw * 0.5f;
             textPaint.setTextAlign(Paint.Align.CENTER);
             textPaint.setTextSize(21f * d);
-            textPaint.setColor(P5Theme.PAPER_WHITE);
             Paint.FontMetrics fm = textPaint.getFontMetrics();
-            c.drawText("PERSONA 5", cx, h * 0.43f - (fm.ascent + fm.descent) * 0.5f, textPaint);
-            textPaint.setTextSize(11f * d);
-            textPaint.setColor(P5Theme.ACID_YELLOW);
-            Paint.FontMetrics fm2 = textPaint.getFontMetrics();
-            c.drawText("R O Y A L", cx, h * 0.73f - (fm2.ascent + fm2.descent) * 0.5f, textPaint);
+            for (int i = 0; i < 3; i++) {
+                float cx = x0 + i * (tw + gap);
+                float cy = h * 0.5f + (i == 1 ? 1.5f * d : 0f);
+                float tth = (i == 1) ? th + 3f * d : th;
+                c.save();
+                c.translate(cx, cy);
+                c.rotate(rot[i]);
+                boxPaint.setStyle(Paint.Style.FILL);
+                boxPaint.setColor(Color.argb(90, 0, 0, 0));
+                c.drawRect(-tw * 0.5f + 1.5f * d, -tth * 0.5f + 2f * d, tw * 0.5f + 1.5f * d, tth * 0.5f + 2f * d, boxPaint);
+                boxPaint.setColor(bg[i]);
+                c.drawRect(-tw * 0.5f, -tth * 0.5f, tw * 0.5f, tth * 0.5f, boxPaint);
+                textPaint.setColor(fg[i]);
+                c.drawText(ch[i], 0f, -(fm.ascent + fm.descent) * 0.5f, textPaint);
+                c.restore();
+            }
         }
     }
 
@@ -135,7 +149,7 @@ final class P5Views {
         void setActive(boolean a, boolean animate) {
             if (this.active == a && animate) return;
             this.active = a;
-            float targetX = a ? P5Theme.dp(getContext(), 9f) : 0f;
+            float targetX = 0f;
             if (animate) {
                 ObjectAnimator anim = ObjectAnimator.ofFloat(this, "translationX", targetX);
                 anim.setDuration(150);
@@ -165,10 +179,72 @@ final class P5Views {
             invalidate();
         }
 
+        private void drawIcon(Canvas c, int idx, float cx, float cy, float s, int color, float d) {
+            paint.setColor(color);
+            paint.setStrokeWidth(1.7f * d);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            tickPoly.reset();
+            switch (idx) {
+                case 0:
+                    paint.setStyle(Paint.Style.FILL);
+                    tickPoly.moveTo(cx - 0.34f * s, cy - 0.5f * s);
+                    tickPoly.lineTo(cx + 0.5f * s, cy);
+                    tickPoly.lineTo(cx - 0.34f * s, cy + 0.5f * s);
+                    tickPoly.close();
+                    c.drawPath(tickPoly, paint);
+                    break;
+                case 1:
+                    paint.setStyle(Paint.Style.STROKE);
+                    c.drawRoundRect(new android.graphics.RectF(cx - 0.58f * s, cy - 0.42f * s, cx + 0.58f * s, cy + 0.24f * s),
+                            0.1f * s, 0.1f * s, paint);
+                    c.drawLine(cx, cy + 0.24f * s, cx, cy + 0.42f * s, paint);
+                    c.drawLine(cx - 0.26f * s, cy + 0.46f * s, cx + 0.26f * s, cy + 0.46f * s, paint);
+                    break;
+                case 2:
+                    paint.setStyle(Paint.Style.STROKE);
+                    c.drawArc(new android.graphics.RectF(cx - 0.56f * s, cy - 0.36f * s, cx + 0.56f * s, cy + 0.76f * s),
+                            180f, 180f, false, paint);
+                    c.drawLine(cx - 0.56f * s, cy + 0.2f * s, cx + 0.56f * s, cy + 0.2f * s, paint);
+                    c.drawLine(cx, cy + 0.2f * s, cx + 0.3f * s, cy - 0.16f * s, paint);
+                    break;
+                case 3:
+                    paint.setStyle(Paint.Style.STROKE);
+                    c.drawRoundRect(new android.graphics.RectF(cx - 0.62f * s, cy - 0.3f * s, cx + 0.62f * s, cy + 0.36f * s),
+                            0.3f * s, 0.3f * s, paint);
+                    c.drawLine(cx - 0.36f * s, cy + 0.03f * s, cx - 0.14f * s, cy + 0.03f * s, paint);
+                    c.drawLine(cx - 0.25f * s, cy - 0.08f * s, cx - 0.25f * s, cy + 0.14f * s, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    c.drawCircle(cx + 0.2f * s, cy + 0.03f * s, 0.055f * s, paint);
+                    c.drawCircle(cx + 0.38f * s, cy + 0.03f * s, 0.055f * s, paint);
+                    break;
+                case 4:
+                    paint.setStyle(Paint.Style.STROKE);
+                    tickPoly.moveTo(cx - 0.56f * s, cy - 0.36f * s);
+                    tickPoly.lineTo(cx - 0.16f * s, cy - 0.36f * s);
+                    tickPoly.lineTo(cx, cy - 0.2f * s);
+                    tickPoly.lineTo(cx + 0.56f * s, cy - 0.2f * s);
+                    tickPoly.lineTo(cx + 0.56f * s, cy + 0.4f * s);
+                    tickPoly.lineTo(cx - 0.56f * s, cy + 0.4f * s);
+                    tickPoly.close();
+                    c.drawPath(tickPoly, paint);
+                    break;
+                default:
+                    paint.setStyle(Paint.Style.STROKE);
+                    c.drawCircle(cx, cy, 0.56f * s, paint);
+                    c.drawLine(cx, cy - 0.02f * s, cx, cy + 0.28f * s, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    c.drawCircle(cx, cy - 0.26f * s, 0.06f * s, paint);
+                    break;
+            }
+            paint.setStyle(Paint.Style.FILL);
+        }
+
         @Override
         protected void onMeasure(int wSpec, int hSpec) {
             int w = MeasureSpec.getSize(wSpec);
-            int h = P5Theme.dpx(getContext(), 40);
+            int h = MeasureSpec.getSize(hSpec);
+            if (h <= 0) h = P5Theme.dpx(getContext(), 48);
             setMeasuredDimension(w, h);
         }
 
@@ -176,26 +252,27 @@ final class P5Views {
         protected void onDraw(Canvas c) {
             float d = P5Theme.dp(getContext(), 1f);
             float w = getWidth(), h = getHeight();
-            float padV = 2.5f * d;
-            P5Theme.roundedPath(mainPoly, 2 * d, padV, w - 6 * d, h - padV);
-            P5Theme.glass(c, paint, mainPoly, padV, h - padV, active, isFocused(), d);
-            if (pressed) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(Color.argb(70, 232, 24, 48));
-                c.drawPath(mainPoly, paint);
+            boolean ring = isFocused();
+            if (active || pressed || ring) {
+                mainPoly.reset();
+                mainPoly.addRoundRect(new android.graphics.RectF(1f * d, 1f * d, w - 1f * d, h - 1f * d),
+                        h * 0.46f, h * 0.46f, Path.Direction.CW);
+                P5Theme.glass(c, paint, mainPoly, 0f, h, active, ring, d);
+                if (pressed) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(Color.argb(60, 232, 24, 48));
+                    c.drawPath(mainPoly, paint);
+                }
             }
-            textPaint.setTextSize((active ? 16.5f : 15f) * d);
-            textPaint.setTextAlign(Paint.Align.LEFT);
-            textPaint.setColor(P5Theme.PAPER_WHITE);
+            int col = active ? Color.WHITE : Color.argb(170, 255, 255, 255);
+            int idx = 0;
+            try { idx = Integer.parseInt(subTag.trim()) - 1; } catch (Exception ignore) { idx = 0; }
+            drawIcon(c, idx, w * 0.5f, h * 0.36f, 16f * d, col, d);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setTextSize(10.5f * d);
+            textPaint.setColor(col);
             Paint.FontMetrics fm = textPaint.getFontMetrics();
-            float base = h * 0.5f - (fm.ascent + fm.descent) * 0.5f;
-            c.drawText(label, 18 * d, base, textPaint);
-            if (subTag != null && !subTag.isEmpty()) {
-                textPaint.setTextSize(10f * d);
-                textPaint.setTextAlign(Paint.Align.RIGHT);
-                textPaint.setColor(active ? Color.argb(220, 255, 255, 255) : P5Theme.MUTED_TEXT);
-                c.drawText(subTag, w - 18 * d, base, textPaint);
-            }
+            c.drawText(label, w * 0.5f, h * 0.79f - (fm.ascent + fm.descent) * 0.5f, textPaint);
         }
     }
 
@@ -909,7 +986,7 @@ final class P5Views {
             }
             paint.setStyle(Paint.Style.FILL);
             paint.setColor((controllerFocused || highlight) ? P5Theme.ACID_YELLOW : P5Theme.P5_RED);
-            P5Theme.roundedPath(notch, 6 * d, h * 0.24f, 9.5f * d, h * 0.76f - 2 * d);
+            P5Theme.roundedPath(notch, 6 * d, h * 0.2f, 11 * d, h * 0.8f - 2 * d);
             c.drawPath(notch, paint);
         }
     }
@@ -1479,307 +1556,51 @@ final class P5Views {
         frame.playPopIn();
     }
 
-    // ---- 12. Cold-Start Twin-Blade Diagonal Cut Intro Overlay ----
+    // ---- 12. Fade-to-black overlay (on PLAY): replaces the old diagonal wipe, blends into the game ----
 
-    static final class IntroOverlayView extends View {
-        private float progress = 0f; // 0..1 across ~920ms
-        private boolean started = false;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path bladePath = new Path();
-        private final Path edgePath = new Path();
-        private final Path starPath = new Path();
+    static final class LaunchFadeOverlayView extends View {
         private ValueAnimator anim;
 
-        IntroOverlayView(Context context) {
-            super(context);
-        }
-
-        void play() {
-            if (started) return;
-            started = true;
-            if (anim != null) anim.cancel();
-            progress = 0f;
-            anim = ValueAnimator.ofFloat(0f, 1f);
-            anim.setDuration(920);
-            anim.setInterpolator(new LinearInterpolator());
-            anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator a) {
-                    progress = (Float) a.getAnimatedValue();
-                    invalidate();
-                }
-            });
-            anim.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    setVisibility(View.GONE);
-                    if (getParent() instanceof ViewGroup) {
-                        ((ViewGroup) getParent()).removeView(IntroOverlayView.this);
-                    }
-                }
-            });
-            anim.start();
-        }
-
-        private void buildStar(Path p, float cx, float cy, float outerR, float innerR) {
-            p.reset();
-            for (int i = 0; i < 10; i++) {
-                double a = Math.toRadians(-90.0 + i * 36.0);
-                float r = (i % 2 == 0) ? outerR : innerR;
-                float x = cx + (float) Math.cos(a) * r;
-                float y = cy + (float) Math.sin(a) * r;
-                if (i == 0) p.moveTo(x, y);
-                else p.lineTo(x, y);
-            }
-            p.close();
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float d = P5Theme.dp(getContext(), 1f);
-
-            // Diagonal cut seam from top-right-of-center to bottom-left-of-center
-            float xTop = w * 0.59f;
-            float xBot = w * 0.41f;
-            float dx = xBot - xTop;
-            float dy = h;
-            float len = (float) Math.hypot(dx, dy);
-            // Unit perpendicular pointing down-right
-            float nx = dy / len;
-            float ny = -dx / len;
-
-            // Phase 1 split envelope (t = 0.48 -> 1.0)
-            float splitRaw = Math.max(0f, Math.min(1f, (progress - 0.48f) / 0.52f));
-            // Smooth cubic accelerate-out feel so the blades snap sharply open
-            float splitEase = splitRaw * splitRaw * (1.8f - 0.8f * splitRaw);
-            if (splitEase > 1f) splitEase = 1f;
-            float maxSlide = (float) Math.hypot(w, h) * 0.68f;
-            float slide = maxSlide * splitEase;
-            float redW = 11f * d;
-            float whiteW = 3f * d;
-
-            // Left / Top diagonal blade (slides up-left)
-            c.save();
-            c.translate(-nx * slide, -ny * slide);
-            bladePath.reset();
-            bladePath.moveTo(-w, -h);
-            bladePath.lineTo(xTop, -h);
-            bladePath.lineTo(xTop, 0);
-            bladePath.lineTo(xBot, h);
-            bladePath.lineTo(xBot, h * 2f);
-            bladePath.lineTo(-w, h * 2f);
-            bladePath.close();
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(P5Theme.INK_BLACK);
-            c.drawPath(bladePath, paint);
-
-            if (splitRaw > 0.001f) {
-                // Bold P5 crimson + crisp white inner blade edge
-                edgePath.reset();
-                edgePath.moveTo(xTop - nx * redW, 0 - ny * redW);
-                edgePath.lineTo(xTop, 0);
-                edgePath.lineTo(xBot, h);
-                edgePath.lineTo(xBot - nx * redW, h - ny * redW);
-                edgePath.close();
-                paint.setColor(P5Theme.P5_RED);
-                c.drawPath(edgePath, paint);
-
-                edgePath.reset();
-                edgePath.moveTo(xTop - nx * whiteW, 0 - ny * whiteW);
-                edgePath.lineTo(xTop, 0);
-                edgePath.lineTo(xBot, h);
-                edgePath.lineTo(xBot - nx * whiteW, h - ny * whiteW);
-                edgePath.close();
-                paint.setColor(P5Theme.PAPER_WHITE);
-                c.drawPath(edgePath, paint);
-            }
-            c.restore();
-
-            // Right / Bottom diagonal blade (slides down-right)
-            c.save();
-            c.translate(nx * slide, ny * slide);
-            bladePath.reset();
-            bladePath.moveTo(xTop, -h);
-            bladePath.lineTo(w * 2f, -h);
-            bladePath.lineTo(w * 2f, h * 2f);
-            bladePath.lineTo(xBot, h * 2f);
-            bladePath.lineTo(xBot, h);
-            bladePath.lineTo(xTop, 0);
-            bladePath.close();
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(P5Theme.INK_BLACK);
-            c.drawPath(bladePath, paint);
-
-            if (splitRaw > 0.001f) {
-                edgePath.reset();
-                edgePath.moveTo(xTop, 0);
-                edgePath.lineTo(xTop + nx * redW, 0 + ny * redW);
-                edgePath.lineTo(xBot + nx * redW, h + ny * redW);
-                edgePath.lineTo(xBot, h);
-                edgePath.close();
-                paint.setColor(P5Theme.P5_RED);
-                c.drawPath(edgePath, paint);
-
-                edgePath.reset();
-                edgePath.moveTo(xTop, 0);
-                edgePath.lineTo(xTop + nx * whiteW, 0 + ny * whiteW);
-                edgePath.lineTo(xBot + nx * whiteW, h + ny * whiteW);
-                edgePath.lineTo(xBot, h);
-                edgePath.close();
-                paint.setColor(P5Theme.PAPER_WHITE);
-                c.drawPath(edgePath, paint);
-            }
-            c.restore();
-
-            // Razor-thin seam flash right before the blades part (t = 0.41 -> 0.53)
-            if (progress >= 0.41f && progress <= 0.53f) {
-                float f = 1f - Math.abs((progress - 0.47f) / 0.06f);
-                int flashA = Math.round(255 * Math.max(0f, Math.min(1f, f)));
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(3.5f * d);
-                paint.setColor(Color.argb(flashA, 246, 245, 240));
-                c.drawLine(xTop, 0, xBot, h, paint);
-            }
-
-            // Center P5 Star emblem + subtle "CHAKEYY'S VERSION" stamp (t = 0.0 -> 0.62)
-            if (progress < 0.62f) {
-                float emblemAlpha;
-                float starScale;
-                if (progress < 0.18f) {
-                    float u = progress / 0.18f;
-                    float ease = 1f - (1f - u) * (1f - u);
-                    starScale = 0.72f + 0.32f * ease; // 0.72 -> 1.04
-                    emblemAlpha = Math.min(1f, u * 1.6f);
-                } else if (progress < 0.45f) {
-                    float u = Math.min(1f, (progress - 0.18f) / 0.12f);
-                    starScale = 1.04f - 0.04f * u; // settle to 1.0 and hold cleanly
-                    emblemAlpha = 1f;
-                } else {
-                    float u = (progress - 0.45f) / 0.17f;
-                    starScale = 1.0f + 0.14f * u;
-                    emblemAlpha = Math.max(0f, 1f - u);
-                }
-
-                float cx = w * 0.5f;
-                float cy = h * 0.50f;
-                float outerR = Math.min(w, h) * 0.185f;
-                float innerR = outerR * 0.42f;
-                int a = Math.round(255 * emblemAlpha);
-
-                c.save();
-                c.translate(cx, cy);
-                c.scale(starScale, starScale);
-                c.rotate(-18f);
-
-                // Sharp paper-white offset drop layer
-                buildStar(starPath, 4.5f * d, 4.5f * d, outerR, innerR);
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(Color.argb(a, 246, 245, 240));
-                c.drawPath(starPath, paint);
-
-                // Bold P5 crimson star
-                buildStar(starPath, 0, 0, outerR, innerR);
-                paint.setColor(Color.argb(a, 228, 0, 18));
-                c.drawPath(starPath, paint);
-
-                // Crisp white outline
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(2.6f * d);
-                paint.setColor(Color.argb(a, 246, 245, 240));
-                c.drawPath(starPath, paint);
-
-                // Inner ink core cutout
-                buildStar(starPath, 0, 0, outerR * 0.46f, innerR * 0.46f);
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(Color.argb(a, 10, 10, 12));
-                c.drawPath(starPath, paint);
-                c.restore();
-            }
-        }
-    }
-
-    // ---- 13. Snappy Diagonal P5 Launch Wipe Overlay (on PLAY) ----
-
-    static final class LaunchSlashOverlayView extends View {
-        private float progress = 0f;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path fillPath = new Path();
-        private final Path redPath = new Path();
-        private final Path whitePath = new Path();
-        private ValueAnimator anim;
-
-        LaunchSlashOverlayView(Context context) {
+        LaunchFadeOverlayView(Context context) {
             super(context);
             setClickable(true);
+            setBackgroundColor(Color.BLACK);
+            setAlpha(0f);
         }
 
         void play(final Runnable onComplete) {
             if (anim != null) anim.cancel();
-            progress = 0f;
             anim = ValueAnimator.ofFloat(0f, 1f);
-            anim.setDuration(185);
-            anim.setInterpolator(new DecelerateInterpolator(1.6f));
+            anim.setDuration(520);
+            anim.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
             anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator a) {
-                    progress = (Float) a.getAnimatedValue();
-                    invalidate();
+                    setAlpha((Float) a.getAnimatedValue());
                 }
             });
             anim.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
-                    if (onComplete != null) onComplete.run();
+                    setAlpha(1f);
+                    if (onComplete != null) postDelayed(onComplete, 80);
                 }
             });
             anim.start();
         }
+    }
 
-        @Override
-        protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float d = P5Theme.dp(getContext(), 1f);
-            float tilt = w * 0.28f;
-            float redW = 28f * d;
-            float whiteW = 5f * d;
-            // Lead edge sweeps from left-of-screen all the way past right+tilt
-            float leadTopX = -redW + (w + tilt + redW * 2f) * progress;
-            float leadBotX = leadTopX - tilt;
+    // ---- 13. Soft entrance: a view fades in (and drifts into place) instead of popping up ----
 
-            paint.setStyle(Paint.Style.FILL);
-
-            // Solid INK_BLACK curtain behind the slash
-            fillPath.reset();
-            fillPath.moveTo(-tilt, 0);
-            fillPath.lineTo(leadTopX, 0);
-            fillPath.lineTo(leadBotX, h);
-            fillPath.lineTo(-tilt, h);
-            fillPath.close();
-            paint.setColor(P5Theme.INK_BLACK);
-            c.drawPath(fillPath, paint);
-
-            // Leading crimson blade
-            redPath.reset();
-            redPath.moveTo(leadTopX, 0);
-            redPath.lineTo(leadTopX + redW, 0);
-            redPath.lineTo(leadBotX + redW, h);
-            redPath.lineTo(leadBotX, h);
-            redPath.close();
-            paint.setColor(P5Theme.P5_RED);
-            c.drawPath(redPath, paint);
-
-            // Razor-sharp paper-white edge
-            whitePath.reset();
-            whitePath.moveTo(leadTopX + redW, 0);
-            whitePath.lineTo(leadTopX + redW + whiteW, 0);
-            whitePath.lineTo(leadBotX + redW + whiteW, h);
-            whitePath.lineTo(leadBotX + redW, h);
-            whitePath.close();
-            paint.setColor(P5Theme.PAPER_WHITE);
-            c.drawPath(whitePath, paint);
-        }
+    static void fadeIn(View v, long delayMs, long durationMs, float fromDx, float fromDy) {
+        if (v == null) return;
+        v.animate().cancel();
+        v.setAlpha(0f);
+        v.setTranslationX(fromDx);
+        v.setTranslationY(fromDy);
+        v.animate().alpha(1f).translationX(0f).translationY(0f)
+                .setStartDelay(delayMs).setDuration(durationMs)
+                .setInterpolator(new DecelerateInterpolator(1.8f))
+                .start();
     }
 }

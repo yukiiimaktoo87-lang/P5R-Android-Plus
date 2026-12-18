@@ -20,13 +20,13 @@ final class P5Theme {
     static final int INK_BLACK      = Color.rgb(10, 10, 12);
     static final int INK_SURFACE    = Color.argb(46, 255, 255, 255);
     static final int INK_ELEVATED   = Color.argb(40, 255, 255, 255);
-    static final int P5_RED         = Color.rgb(232, 24, 48);
-    static final int P5_CRIMSON_BG  = Color.rgb(96, 4, 16);
-    static final int P5_DEEP_RED    = Color.rgb(154, 0, 14);
+    static final int P5_RED         = Color.rgb(255, 14, 38);
+    static final int P5_CRIMSON_BG  = Color.rgb(190, 0, 20);
+    static final int P5_DEEP_RED    = Color.rgb(184, 0, 18);
     static final int PAPER_WHITE    = Color.rgb(246, 245, 240);
-    static final int ACID_YELLOW    = Color.rgb(255, 206, 212);
-    static final int MUTED_TEXT     = Color.rgb(212, 204, 210);
-    static final int BORDER_SUBTLE  = Color.argb(84, 255, 255, 255);
+    static final int ACID_YELLOW    = Color.rgb(255, 228, 0);
+    static final int MUTED_TEXT     = Color.rgb(236, 222, 226);
+    static final int BORDER_SUBTLE  = Color.argb(120, 255, 255, 255);
     static final int SCRIM_HOME     = Color.argb(118, 10, 10, 12);
     static final int SCRIM_SETTINGS = Color.argb(208, 10, 10, 12);
 
@@ -37,7 +37,7 @@ final class P5Theme {
 
     static Typeface displayBold() {
         if (sDisplayBold == null) {
-            sDisplayBold = Typeface.create("sans-serif-medium", Typeface.BOLD);
+            sDisplayBold = Typeface.create("sans-serif-medium", Typeface.BOLD_ITALIC);
         }
         return sDisplayBold;
     }
@@ -89,11 +89,14 @@ final class P5Theme {
         }
 
     // ---- Glass style helpers ----
-    static final int GLASS_TOP    = Color.argb(72, 255, 255, 255);
-    static final int GLASS_BOTTOM = Color.argb(24, 255, 255, 255);
-    static final int GLASS_EDGE   = Color.argb(124, 255, 255, 255);
-    static final int RED_TOP      = Color.argb(240, 250, 64, 86);
-    static final int RED_BOTTOM   = Color.argb(240, 192, 10, 36);
+    static final int GLASS_TOP    = Color.argb(84, 255, 255, 255);
+    static final int GLASS_BOTTOM = Color.argb(26, 255, 255, 255);
+    static final int GLASS_EDGE   = Color.argb(150, 255, 255, 255);
+    // Dark red-black tint laid under every glass pane so text keeps its contrast over any wallpaper
+    static final int GLASS_TINT_TOP    = Color.argb(150, 38, 4, 12);
+    static final int GLASS_TINT_BOTTOM = Color.argb(165, 14, 2, 6);
+    static final int RED_TOP      = Color.argb(255, 255, 44, 56);
+    static final int RED_BOTTOM   = Color.argb(255, 232, 0, 24);
     static final int SHADOW_SOFT  = Color.argb(70, 0, 0, 0);
 
     /** Rounded rectangle (replaces the old sharp slanted polygons). */
@@ -116,10 +119,11 @@ final class P5Theme {
 
     /** Frosted glass pane: vertical gradient fill + thin light edge. red = red glass, ring = focus ring. */
     static void glass(Canvas c, Paint p, Path path, float top, float bottom, boolean red, boolean ring, float d) {
+        if (!red) fillVertical(c, p, path, top, bottom, GLASS_TINT_TOP, GLASS_TINT_BOTTOM);
         fillVertical(c, p, path, top, bottom, red ? RED_TOP : GLASS_TOP, red ? RED_BOTTOM : GLASS_BOTTOM);
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth((ring ? 2.2f : 1.1f) * d);
-        p.setColor(ring ? ACID_YELLOW : (red ? Color.argb(176, 255, 255, 255) : GLASS_EDGE));
+        p.setStrokeWidth((ring ? 2.2f : 1.3f) * d);
+        p.setColor(ring ? ACID_YELLOW : (red ? Color.argb(210, 255, 255, 255) : GLASS_EDGE));
         c.drawPath(path, p);
         p.setStyle(Paint.Style.FILL);
     }

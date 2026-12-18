@@ -296,6 +296,7 @@ final class P5BackgroundView extends View implements SensorEventListener, Choreo
         this.settingsMode = settings;
         final float target = settings ? 1f : 0f;
         if (!animate) {
+            if (scrimAnim != null) scrimAnim.cancel();
             scrimAlpha = target;
             invalidate();
             return;
@@ -543,18 +544,21 @@ final class P5BackgroundView extends View implements SensorEventListener, Choreo
             glassW = w;
             glassH = h;
             float s = Math.max(w, h);
-            glassBase = new android.graphics.LinearGradient(0f, 0f, w, h,
-                    android.graphics.Color.rgb(64, 4, 14), android.graphics.Color.rgb(14, 2, 6),
+            glassBase = new android.graphics.LinearGradient(0f, 0f, w * 0.4f, h,
+                    android.graphics.Color.rgb(104, 0, 12), android.graphics.Color.rgb(24, 0, 6),
                     android.graphics.Shader.TileMode.CLAMP);
-            glassOrbs = new android.graphics.RadialGradient[3];
-            glassOrbs[0] = new android.graphics.RadialGradient(w * 0.20f, h * 0.20f, s * 0.60f,
-                    android.graphics.Color.argb(215, 226, 24, 52), android.graphics.Color.argb(0, 226, 24, 52),
+            glassOrbs = new android.graphics.RadialGradient[4];
+            glassOrbs[0] = new android.graphics.RadialGradient(w * 0.14f, h * 0.10f, s * 0.62f,
+                    android.graphics.Color.argb(255, 255, 14, 38), android.graphics.Color.argb(0, 255, 14, 38),
                     android.graphics.Shader.TileMode.CLAMP);
-            glassOrbs[1] = new android.graphics.RadialGradient(w * 0.86f, h * 0.92f, s * 0.55f,
-                    android.graphics.Color.argb(190, 170, 8, 34), android.graphics.Color.argb(0, 170, 8, 34),
+            glassOrbs[1] = new android.graphics.RadialGradient(w * 0.30f, h * 1.00f, s * 0.58f,
+                    android.graphics.Color.argb(250, 240, 0, 28), android.graphics.Color.argb(0, 240, 0, 28),
                     android.graphics.Shader.TileMode.CLAMP);
-            glassOrbs[2] = new android.graphics.RadialGradient(w * 0.64f, h * 0.30f, s * 0.30f,
-                    android.graphics.Color.argb(96, 255, 122, 142), android.graphics.Color.argb(0, 255, 122, 142),
+            glassOrbs[2] = new android.graphics.RadialGradient(w * 0.62f, h * 0.30f, s * 0.30f,
+                    android.graphics.Color.argb(130, 255, 70, 84), android.graphics.Color.argb(0, 255, 70, 84),
+                    android.graphics.Shader.TileMode.CLAMP);
+            glassOrbs[3] = new android.graphics.RadialGradient(w * 0.94f, h * 0.36f, s * 0.42f,
+                    android.graphics.Color.argb(195, 205, 10, 24), android.graphics.Color.argb(0, 205, 10, 24),
                     android.graphics.Shader.TileMode.CLAMP);
         }
         paint.setStyle(Paint.Style.FILL);
@@ -709,7 +713,7 @@ final class P5BackgroundView extends View implements SensorEventListener, Choreo
             canvas.drawBitmap(wallpaper, wpMatrix, bitmapPaint);
             // User-tunable dim scrim on Home (Light / Medium / Dark); always legible on Settings tabs
             int homeA = (wallpaperDimLevel == 0) ? 50 : (wallpaperDimLevel == 2 ? 172 : 112);
-            int setA = (wallpaperDimLevel == 0) ? 188 : (wallpaperDimLevel == 2 ? 228 : 208);
+            int setA = homeA + 26;
             int a = Math.round(homeA + (setA - homeA) * scrimAlpha);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(android.graphics.Color.argb(a, 10, 10, 12));
@@ -719,26 +723,12 @@ final class P5BackgroundView extends View implements SensorEventListener, Choreo
             // Darken right stage smoothly when on settings tabs so technical options are effortless to read
             if (scrimAlpha > 0.01f) {
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(android.graphics.Color.argb(Math.round(182 * scrimAlpha), 10, 10, 12));
+                paint.setColor(android.graphics.Color.argb(Math.round(56 * scrimAlpha), 10, 10, 12));
                 canvas.drawRect(0, 0, w, h, paint);
             }
         }
 
-        // 2. Kinetic slash sweep across stage on tab switches / resume
-        if (slashProgress < 1f) {
-            float sweepX = w * (0.22f + 0.95f * slashProgress);
-            float bandW = P5Theme.dp(getContext(), 44f) * (1f - slashProgress * 0.65f);
-            float tilt = P5Theme.dp(getContext(), 90f);
-            slashPath.reset();
-            slashPath.moveTo(sweepX, 0);
-            slashPath.lineTo(sweepX + bandW, 0);
-            slashPath.lineTo(sweepX + bandW - tilt, h);
-            slashPath.lineTo(sweepX - tilt, h);
-            slashPath.close();
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(android.graphics.Color.argb(Math.round(170 * (1f - slashProgress)), 246, 245, 240));
-            canvas.drawPath(slashPath, paint);
-        }
+        // 2. (removed) the white diagonal wipe that used to sweep across on tab switches
 
         // 3. (glass UI) no hard rail; the launcher panels are frosted glass
     }

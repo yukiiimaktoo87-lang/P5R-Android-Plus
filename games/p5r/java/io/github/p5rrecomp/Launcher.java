@@ -155,6 +155,7 @@ public class Launcher extends Activity {
     private P5Views.SlashButton heroPlay;
     private P5Views.SlashButton pinnedPlay;
     private TextView railStatusText;
+    private P5Views.SegmentedControl cpkSeg;
     private TextView heroStatusTitle;
     private TextView heroStatusBody;
     private P5Views.AngledRowLayout heroStatusCard;
@@ -191,9 +192,13 @@ public class Launcher extends Activity {
 
     private Bitmap currentWallpaperBmp;
     private boolean hasPausedOnce = false;
+    private P5VideoLayer videoLayer;
+    private boolean videoReady = false;      // game is ready to play (no warning state)
+    private boolean launcherResumed = false;
+    private P5Views.SegmentedControl videoBgSeg;
     private boolean launchingGame = false;
-    private P5Views.IntroOverlayView introOverlay;
-    private P5Views.LaunchSlashOverlayView launchOverlay;
+    private boolean entrancePending = false;
+    private P5Views.LaunchFadeOverlayView launchOverlay;
 
     String t(String spanish, String english) { return Lang.t(spanish, english); }
 
@@ -417,6 +422,21 @@ public class Launcher extends Activity {
         if (bgView != null) bgView.setHalftoneMode(clamped);
     }
 
+    boolean videoBgEnabled() {
+        return prefs().getBoolean("bg_video", true);
+    }
+
+    void setVideoBgEnabled(boolean on) {
+        prefs().edit().putBoolean("bg_video", on).apply();
+        refreshVideoBg();
+    }
+
+    /** Video only plays on MAIN, when the game is ready, with the launcher in the foreground. */
+    private void refreshVideoBg() {
+        if (videoLayer == null) return;
+        videoLayer.setWanted(videoBgEnabled() && videoReady && launcherResumed && activeTab == TAB_PLAY);
+    }
+
     boolean animatedDefaultWallpaper() {
         return prefs().getBoolean("wp_animated", true);
     }
@@ -611,13 +631,45 @@ public class Launcher extends Activity {
         checkForUpdatesOnLaunch();
     }
 
+    // Cold start: everything on top of the wallpaper starts invisible and fades in, piece by piece.
+    private void prepareEntrance(FrameLayout root) {
+        entrancePending = true;
+        for (int i = 0; i < foregroundRoot.getChildCount(); i++) foregroundRoot.getChildAt(i).setAlpha(0f);
+        for (int i = 0; i < navTabs.length; i++) if (navTabs[i] != null) navTabs[i].setAlpha(0f);
+        if (heroPlay != null) heroPlay.setAlpha(0f);
+        if (heroStatusCard != null) heroStatusCard.setAlpha(0f);
+        if (pinnedPlay != null) pinnedPlay.setAlpha(0f);
+        // Safety net: never leave the launcher invisible if the splash callback does not fire
+        root.postDelayed(new Runnable() {
+            @Override
+            public void run() { startPendingIntro(); }
+        }, 1500);
+    }
+
+    private void playEntrance() {
+        P5Feedback.intro(this);
+        int n = foregroundRoot.getChildCount();
+        for (int i = 0; i < n; i++) {
+            View c = foregroundRoot.getChildAt(i);
+            // top bar drops in, content rises, bottom pill rises from below
+            float dy = i == 0 ? -dp(14) : (i == n - 1 ? dp(18) : dp(10));
+            P5Views.fadeIn(c, 60L + 70L * i, 420L, 0f, dy);
+        }
+        for (int i = 0; i < navTabs.length; i++) {
+            if (navTabs[i] != null) P5Views.fadeIn(navTabs[i], 300L + 55L * i, 380L, 0f, dp(10));
+        }
+        if (heroStatusCard != null) P5Views.fadeIn(heroStatusCard, 380L, 420L, 0f, dp(12));
+        if (heroPlay != null) P5Views.fadeIn(heroPlay, 480L, 460L, 0f, dp(14));
+        if (pinnedPlay != null && pinnedPlay.getVisibility() == View.VISIBLE)
+            P5Views.fadeIn(pinnedPlay, 420L, 420L, 0f, -dp(8));
+    }
+
     private void startPendingIntro() {
-        if (introOverlay != null) {
-            final P5Views.IntroOverlayView v = introOverlay;
-            introOverlay = null;
-            v.post(new Runnable() {
+        if (entrancePending && foregroundRoot != null) {
+            entrancePending = false;
+            foregroundRoot.post(new Runnable() {
                 @Override
-                public void run() { v.play(); }
+                public void run() { playEntrance(); }
             });
         }
     }
@@ -627,10 +679,10 @@ public class Launcher extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             hideSystemBars();
-            if (introOverlay != null) {
+            if (entrancePending) {
                 if (Build.VERSION.SDK_INT >= 31) {
                     // Fallback if OS skipped splash exit callback (e.g., warm launch)
-                    introOverlay.postDelayed(new Runnable() {
+                    foregroundRoot.postDelayed(new Runnable() {
                         @Override
                         public void run() { startPendingIntro(); }
                     }, 180);
@@ -645,6 +697,8 @@ public class Launcher extends Activity {
     protected void onPause() {
         super.onPause();
         hasPausedOnce = true;
+        launcherResumed = false;
+        if (videoLayer != null) videoLayer.shutdown();
         if (bgView != null) bgView.setHostResumed(false);
         stickDirX = 0;
         stickDirY = 0;
@@ -666,7 +720,9 @@ public class Launcher extends Activity {
             launchOverlay = null;
         }
         hideSystemBars();
+        launcherResumed = true;
         refresh();
+        refreshVideoBg();
         if (bgView != null) {
             bgView.setHostResumed(true);
             if (hasPausedOnce) bgView.triggerSlash();
@@ -680,6 +736,7 @@ public class Launcher extends Activity {
             updateDownloadReceiver = null;
         }
         super.onDestroy();
+        if (videoLayer != null) videoLayer.shutdown();
         P5Feedback.release();
         if (currentWallpaperBmp != null) {
             currentWallpaperBmp.recycle();
@@ -921,9 +978,14 @@ public class Launcher extends Activity {
         root.addView(bgView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
+        // Looping video backdrop (MAIN tab, ready to play). Sits between the backdrop and the UI.
+        videoLayer = new P5VideoLayer(this);
+        root.addView(videoLayer, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
         // Foreground two-zone landscape deck (respects display cutouts)
         foregroundRoot = new LinearLayout(this);
-        foregroundRoot.setOrientation(LinearLayout.HORIZONTAL);
+        foregroundRoot.setOrientation(LinearLayout.VERTICAL);
         foregroundRoot.setClipChildren(false);
         foregroundRoot.setClipToPadding(false);
         root.addView(foregroundRoot, new FrameLayout.LayoutParams(
@@ -947,21 +1009,21 @@ public class Launcher extends Activity {
             }
         });
 
-        // LEFT COMMAND RAIL
-        LinearLayout leftRail = buildLeftRail();
-        LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(
-                dp(232), LinearLayout.LayoutParams.MATCH_PARENT);
-        railLp.setMargins(dp(14), dp(14), 0, dp(14));
-        foregroundRoot.addView(leftRail, railLp);
+        // TOP BAR: logo + spec chips + pinned PLAY
+        LinearLayout topBar = buildTopBar();
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tbLp.setMargins(dp(22), dp(10), dp(18), 0);
+        foregroundRoot.addView(topBar, tbLp);
 
         // RIGHT DYNAMIC STAGE + ADAPTIVE CONTROLLER HINT BAR
         LinearLayout rightCol = new LinearLayout(this);
         rightCol.setOrientation(LinearLayout.VERTICAL);
         rightCol.setClipChildren(false);
         rightCol.setClipToPadding(false);
-        rightCol.setPadding(dp(26), dp(16), dp(22), dp(12));
+        rightCol.setPadding(dp(22), dp(6), dp(18), dp(2));
         foregroundRoot.addView(rightCol, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         FrameLayout rightStage = new FrameLayout(this);
         rightStage.setClipChildren(false);
@@ -989,15 +1051,104 @@ public class Launcher extends Activity {
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         }
 
-        if (playIntro) {
-            introOverlay = new P5Views.IntroOverlayView(this);
-            root.addView(introOverlay, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        }
+        // BOTTOM FLOATING GLASS NAV PILL
+        LinearLayout navPill = buildNavPill();
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        LinearLayout.LayoutParams npLp = new LinearLayout.LayoutParams(
+                Math.min(dp(580), sw - dp(40)), dp(58));
+        npLp.gravity = Gravity.CENTER_HORIZONTAL;
+        npLp.setMargins(0, dp(4), 0, dp(12));
+        foregroundRoot.addView(navPill, npLp);
+
+        // Version / alert stamp (bottom-left)
+        railStatusText = new TextView(this);
+        railStatusText.setTypeface(P5Theme.monoBold());
+        railStatusText.setTextSize(10.5f);
+        railStatusText.setTextColor(P5Theme.MUTED_TEXT);
+        railStatusText.setSingleLine(true);
+        railStatusText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        FrameLayout.LayoutParams stl = new FrameLayout.LayoutParams(
+                dp(150), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+        stl.setMargins(dp(22), 0, 0, dp(26));
+        root.addView(railStatusText, stl);
+
+        if (playIntro) prepareEntrance(root);
         buildUpdateNotice(root);
 
         setContentView(root);
         selectTab(TAB_PLAY, false);
+    }
+
+    private LinearLayout buildTopBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setClipChildren(false);
+
+        P5Views.CutTitleView masthead = new P5Views.CutTitleView(this);
+        bar.addView(masthead, new LinearLayout.LayoutParams(dp(112), dp(42)));
+
+        View grow = new View(this);
+        bar.addView(grow, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        LinearLayout specBar = new LinearLayout(this);
+        specBar.setOrientation(LinearLayout.HORIZONTAL);
+        specBar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        specBar.setClipChildren(false);
+        specRes = addSpecBadge(specBar, "RES", "540P", true, TAB_DISPLAY, 0);
+        specView = addSpecBadge(specBar, "VIEW", "16:9", false, TAB_DISPLAY, 2);
+        specFps = addSpecBadge(specBar, "FPS", "30", false, TAB_PERFORMANCE, 0);
+        specGfx = addSpecBadge(specBar, "GFX", "LOW", false, TAB_PERFORMANCE, 1);
+        specExtra = addSpecBadge(specBar, "ENH", "OFF", false, TAB_DISPLAY, 1);
+        bar.addView(specBar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        pinnedPlay = new P5Views.SlashButton(this, t("JUGAR", "PLAY"), true, 36);
+        pinnedPlay.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) { onPlayClicked(); }
+        });
+        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(dp(100), dp(36));
+        ppLp.leftMargin = dp(12);
+        bar.addView(pinnedPlay, ppLp);
+        return bar;
+    }
+
+    private LinearLayout buildNavPill() {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setClipChildren(false);
+        pill.setPadding(dp(5), dp(4), dp(5), dp(4));
+        android.graphics.drawable.GradientDrawable pillBg = new android.graphics.drawable.GradientDrawable();
+        pillBg.setColor(android.graphics.Color.argb(190, 22, 4, 9));
+        pillBg.setCornerRadius((float) dp(29));
+        pillBg.setStroke(Math.max(1, dp(1)), android.graphics.Color.argb(140, 255, 255, 255));
+        pill.setBackground(pillBg);
+
+        final String[] tabNames = {
+            t("JUGAR", "PLAY"),
+            t("PANTALLA", "DISPLAY"),
+            t("RENDIMIENTO", "PERFORMANCE"),
+            t("CONTROLES", "CONTROLS"),
+            t("ARCHIVOS", "FILES"),
+            t("CRÉDITOS", "CREDITS")
+        };
+        final String[] tabNums = {"01", "02", "03", "04", "05", "06"};
+        for (int i = 0; i < TAB_COUNT; i++) {
+            final int idx = i;
+            P5Views.NavTabView tab = new P5Views.NavTabView(this, tabNames[i], tabNums[i]);
+            tab.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) { selectTab(idx, true); }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+            lp.setMargins(dp(2), 0, dp(2), 0);
+            pill.addView(tab, lp);
+            navTabs[i] = tab;
+        }
+        return pill;
     }
 
     private LinearLayout buildLeftRail() {
@@ -1008,9 +1159,9 @@ public class Launcher extends Activity {
         rail.setPadding(dp(12), dp(12), dp(12), dp(12));
         android.graphics.drawable.GradientDrawable railBg = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] { android.graphics.Color.argb(60, 255, 255, 255), android.graphics.Color.argb(22, 255, 255, 255) });
+                new int[] { android.graphics.Color.argb(150, 70, 10, 22), android.graphics.Color.argb(175, 16, 2, 7) });
         railBg.setCornerRadius((float) dp(22));
-        railBg.setStroke(Math.max(1, dp(1)), android.graphics.Color.argb(100, 255, 255, 255));
+        railBg.setStroke(Math.max(1, dp(1)), android.graphics.Color.argb(150, 255, 255, 255));
         rail.setBackground(railBg);
 
         // Ransom-cut P5R Masthead
@@ -1088,20 +1239,22 @@ public class Launcher extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setClipChildren(false);
 
-        // Top-right: Active Profile Spec Badges
-        LinearLayout specBar = new LinearLayout(this);
-        specBar.setOrientation(LinearLayout.HORIZONTAL);
-        specBar.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        specBar.setClipChildren(false);
-
-        specRes = addSpecBadge(specBar, "RES", "540P", true, TAB_DISPLAY, 0);
-        specView = addSpecBadge(specBar, "VIEW", "16:9", false, TAB_DISPLAY, 2);
-        specFps = addSpecBadge(specBar, "FPS", "30", false, TAB_PERFORMANCE, 0);
-        specGfx = addSpecBadge(specBar, "GFX", "LOW", false, TAB_PERFORMANCE, 1);
-        specExtra = addSpecBadge(specBar, "ENH", "OFF", false, TAB_DISPLAY, 1);
-        addSpecBadge(specBar, "LOGS", "EXPORT", false, TAB_FILES, 2);
-        panel.addView(specBar, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        // Heading pill
+        TextView heading = new TextView(this);
+        heading.setText("PERSONA 5 ROYAL");
+        heading.setTypeface(P5Theme.displayBold());
+        heading.setTextSize(21f);
+        heading.setTextColor(P5Theme.PAPER_WHITE);
+        heading.setGravity(Gravity.CENTER);
+        heading.setPadding(dp(22), dp(6), dp(22), dp(6));
+        android.graphics.drawable.GradientDrawable headBg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] { android.graphics.Color.rgb(255, 58, 82), android.graphics.Color.rgb(204, 10, 36) });
+        headBg.setCornerRadius((float) dp(22));
+        headBg.setStroke(Math.max(1, dp(1)), android.graphics.Color.argb(170, 255, 255, 255));
+        heading.setBackground(headBg);
+        panel.addView(heading, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         // Breathing space so procedural P5 art or custom wallpaper shines
         View spacer = new View(this);
@@ -1501,6 +1654,44 @@ public class Launcher extends Activity {
                     }
                 }, null, null, false);
 
+        // CPK mod on/off: PATCH1.CPK <-> PATCH1.CPK.off in mods/translation/romfs/CPK (applies at the next game start)
+        P5Views.AngledRowLayout cpkRow = new P5Views.AngledRowLayout(this);
+        LinearLayout cpkTextCol = new LinearLayout(this);
+        cpkTextCol.setOrientation(LinearLayout.VERTICAL);
+        cpkTextCol.setPadding(dp(4), 0, dp(10), 0);
+        TextView cpkTitle = new TextView(this);
+        cpkTitle.setText(t("Mod CPK activo", "CPK Mod Active"));
+        cpkTitle.setTypeface(P5Theme.condensedBold());
+        cpkTitle.setTextSize(15.5f);
+        cpkTitle.setTextColor(P5Theme.PAPER_WHITE);
+        cpkTextCol.addView(cpkTitle);
+        TextView cpkDesc = new TextView(this);
+        cpkDesc.setText(t("Activa o desactiva PATCH1.CPK sin borrarlo (se aplica al iniciar el juego)",
+                "Turns PATCH1.CPK on or off without deleting it (applies when the game starts)"));
+        cpkDesc.setTypeface(P5Theme.bodyRegular());
+        cpkDesc.setTextSize(11.5f);
+        cpkDesc.setTextColor(P5Theme.MUTED_TEXT);
+        cpkTextCol.addView(cpkDesc);
+        cpkRow.addView(cpkTextCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        String[] cpkLabels = new String[] { t("NO", "OFF"), t("SÍ", "ON") };
+        cpkSeg = new P5Views.SegmentedControl(this, cpkLabels, cpkModEnabled() ? 1 : 0, true,
+                new P5Views.SegmentedControl.OnPickListener() {
+                    @Override
+                    public void onPick(int index) {
+                        if (!hasAccess()) { askAccess(); refreshCpkSeg(); return; }
+                        if (!setCpkModEnabled(index == 1)) {
+                            Toast.makeText(Launcher.this, t("Todavía no hay un mod CPK importado",
+                                    "No CPK mod imported yet"), Toast.LENGTH_LONG).show();
+                        }
+                        refreshCpkSeg();
+                    }
+                });
+        cpkRow.addView(cpkSeg, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)));
+        LinearLayout.LayoutParams cpkLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cpkLp.bottomMargin = dp(6);
+        list.addView(cpkRow, cpkLp);
+
         driverSub = addActionRow(list,
                 t("Driver de GPU personalizado", "Custom GPU Driver"),
                 t("Driver del sistema", "System driver"),
@@ -1633,6 +1824,37 @@ public class Launcher extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         dimLp.bottomMargin = dp(6);
         list.addView(dimRow, dimLp);
+
+        // Video backdrop on MAIN (ON/OFF)
+        P5Views.AngledRowLayout vidRow = new P5Views.AngledRowLayout(this);
+        LinearLayout vidTextCol = new LinearLayout(this);
+        vidTextCol.setOrientation(LinearLayout.VERTICAL);
+        vidTextCol.setPadding(dp(4), 0, dp(10), 0);
+        TextView vidTitle = new TextView(this);
+        vidTitle.setText(t("Video de fondo", "Video Backdrop"));
+        vidTitle.setTypeface(P5Theme.condensedBold());
+        vidTitle.setTextSize(15.5f);
+        vidTitle.setTextColor(P5Theme.PAPER_WHITE);
+        vidTextCol.addView(vidTitle);
+        TextView vidDesc = new TextView(this);
+        vidDesc.setText(t("Video en la pestaña principal cuando el juego está listo",
+                "Plays on the MAIN tab once the game is ready to play"));
+        vidDesc.setTypeface(P5Theme.bodyRegular());
+        vidDesc.setTextSize(11.5f);
+        vidDesc.setTextColor(P5Theme.MUTED_TEXT);
+        vidTextCol.addView(vidDesc);
+        vidRow.addView(vidTextCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        videoBgSeg = new P5Views.SegmentedControl(this, new String[] { t("NO", "OFF"), t("SÍ", "ON") },
+                videoBgEnabled() ? 1 : 0, true,
+                new P5Views.SegmentedControl.OnPickListener() {
+                    @Override
+                    public void onPick(int index) { setVideoBgEnabled(index == 1); }
+                });
+        vidRow.addView(videoBgSeg, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)));
+        LinearLayout.LayoutParams vidLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        vidLp.bottomMargin = dp(6);
+        list.addView(vidRow, vidLp);
 
         // Launcher UI Sound Effects toggle
         P5Views.AngledRowLayout sfxRow = new P5Views.AngledRowLayout(this);
@@ -2041,6 +2263,7 @@ public class Launcher extends Activity {
             updateNotice.setVisibility(idx == TAB_PLAY && updateApkUrl != null ? View.VISIBLE : View.GONE);
 
         bgView.setSettingsMode(idx != TAB_PLAY, animate);
+        refreshVideoBg();
 
         focusedRowIdx = 0;
         focusedBtnIdx = 0;
@@ -2449,14 +2672,14 @@ public class Launcher extends Activity {
     private void launchGameWithSlash() {
         if (launchingGame) return;
         launchingGame = true;
-        P5Feedback.confirm(this);
+        P5Feedback.launch(this);
         save();
         if (rootFrame == null) {
             startActivity(new Intent(Launcher.this, GameActivity.class));
             return;
         }
         if (launchOverlay != null) rootFrame.removeView(launchOverlay);
-        launchOverlay = new P5Views.LaunchSlashOverlayView(this);
+        launchOverlay = new P5Views.LaunchFadeOverlayView(this);
         rootFrame.addView(launchOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         launchOverlay.play(new Runnable() {
@@ -2895,6 +3118,9 @@ public class Launcher extends Activity {
             playLabel = t("JUGAR  ▶", "PLAY  ▶");
         }
 
+        videoReady = !warn;
+        refreshVideoBg();
+
         heroPlay.setText(playLabel);
         heroPlay.setWarningStyle(warn);
         pinnedPlay.setText(playLabel);
@@ -3201,6 +3427,37 @@ public class Launcher extends Activity {
         }
     }
 
+    private static File cpkModFile(boolean disabled) {
+        return new File(dataDir(), "mods" + File.separator + "translation" + File.separator + "romfs"
+                + File.separator + "CPK" + File.separator + (disabled ? "PATCH1.CPK.off" : "PATCH1.CPK"));
+    }
+
+    boolean cpkModEnabled() {
+        try { return cpkModFile(false).exists(); } catch (Exception e) { return false; }
+    }
+
+    /** Switches the translation mod by renaming PATCH1.CPK; false when there is nothing to switch. */
+    boolean setCpkModEnabled(boolean on) {
+        try {
+            File active = cpkModFile(false), parked = cpkModFile(true);
+            if (on) {
+                if (active.exists()) return true;
+                if (!parked.exists()) return false;
+                return parked.renameTo(active);
+            }
+            if (!active.exists()) return true;
+            if (parked.exists()) parked.delete();
+            return active.renameTo(parked);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    void refreshCpkSeg() {
+        if (cpkSeg == null) return;
+        cpkSeg.setLabelsAndPick(new String[] { t("NO", "OFF"), t("SÍ", "ON") }, cpkModEnabled() ? 1 : 0);
+    }
+
     void importCpk(Uri uri) {
         try {
             File cpkDir = new File(dataDir(), "mods" + File.separator + "translation" + File.separator + "romfs" + File.separator + "CPK");
@@ -3213,6 +3470,9 @@ public class Launcher extends Activity {
                 int n;
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             }
+            File parkedOld = new File(cpkDir, "PATCH1.CPK.off");
+            if (parkedOld.exists()) parkedOld.delete();
+            refreshCpkSeg();
             Toast.makeText(this, t("Traducción instalada en mods/translation/ (PATCH1.CPK)",
                     "Translation installed to mods/translation/ (PATCH1.CPK)"), Toast.LENGTH_LONG).show();
         } catch (Exception e) {

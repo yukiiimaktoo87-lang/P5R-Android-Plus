@@ -1,0 +1,154 @@
+# Build APK Persona 5 Royal Android lewat GitHub Actions.
+# Jalankan manual: tab Actions -> "Build P5R Android APK (New)" -> Run workflow.
+# Hanya manual, supaya tidak ikut jalan bareng workflow lama saat push.
+# Hasil: file p5r.apk di bagian "Artifacts" pada halaman run yang selesai.
+name: Build P5R Android APK (New)
+
+on:
+  workflow_dispatch:
+
+# Kalau ada run baru di branch yang sama, run lama dibatalkan supaya tidak menumpuk.
+concurrency:
+  group: build-new-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  VULKAN_SDK: ${{ github.workspace }}/private/third_party/Vulkan-Headers-1.4.357
+  RYUBING_URL: https://codeberg.org/Software_arch/Ryubing/archive/a82350bb77.tar.gz
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      # 1. Ambil source dan cek kelengkapannya --------------------------------
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Periksa file penting
+        run: |
+          missing=0
+          for f in \
+            CMakeLists.txt \
+            games/p5r/game.cpp \
+            games/p5r/tools/build_android.sh \
+            games/p5r/tools/build_harness_android.sh \
+            android/res/values/styles.xml \
+            $(for n in ControlsEditor GameActivity ImportActivity Importer Lang LangId Launcher \
+                       LogProvider P5BackgroundView P5Feedback P5Theme P5VideoLayer P5Views \
+                       PauseActivity SaveFiles; do
+                echo "games/p5r/java/io/github/p5rrecomp/$n.java"
+              done); do
+            if [ ! -f "$f" ]; then echo "::error::File tidak ada di repo: $f"; missing=1; fi
+          done
+          [ -f android/res/raw/p5_bg.mp4 ] && echo "Video latar: ada" || echo "Video latar: tidak ada (launcher pakai latar biasa)"
+          exit $missing
+
+      # 2. Siapkan alat build -------------------------------------------------
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+
+      - name: Install paket Android SDK dan NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
+
+      - name: Install paket sistem
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake ninja-build zip unzip curl
+
+      # 3. Unduh dependensi (dengan percobaan ulang dan cache) ----------------
+      - name: Cache source Ryubing
+        id: ryubing-cache
+        uses: actions/cache@v4
+        with:
+          path: private/ryubing-cache
+          key: ryubing-a82350bb77
+
+      - name: Unduh Vulkan-Headers
+        run: |
+          mkdir -p private/third_party
+          for i in 1 2 3 4 5; do
+            rm -rf private/third_party/Vulkan-Headers-1.4.357
+            if git clone --depth 1 --branch v1.4.357 \
+                https://github.com/KhronosGroup/Vulkan-Headers \
+                private/third_party/Vulkan-Headers-1.4.357; then exit 0; fi
+            echo "Unduhan Vulkan-Headers gagal (percobaan $i), ulang dalam 20 detik..."
+            sleep 20
+          done
+          echo "::error::Vulkan-Headers gagal diunduh"; exit 1
+
+      - name: Unduh Ryubing (Codeberg sering 504, jadi diulang)
+        run: |
+          mkdir -p private/ryubing-cache private/third_party/ryubing
+          if [ ! -s private/ryubing-cache/ryubing.tar.gz ]; then
+            ok=0
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              if curl -fsSL --connect-timeout 30 --max-time 300 \
+                  -o private/ryubing-cache/ryubing.tar.gz "$RYUBING_URL"; then ok=1; break; fi
+              echo "Unduhan Ryubing gagal (percobaan $i), ulang dalam 30 detik..."
+              rm -f private/ryubing-cache/ryubing.tar.gz
+              sleep 30
+            done
+            [ "$ok" = 1 ] || { echo "::error::Ryubing gagal diunduh dari Codeberg, coba run ulang nanti"; exit 1; }
+          fi
+          tar -xzf private/ryubing-cache/ryubing.tar.gz \
+            -C private/third_party/ryubing --strip-components=1
+
+      # 4. Build --------------------------------------------------------------
+      - name: Build penerjemah shader
+        run: >
+          docker run --rm -v "$PWD:/src" -w /src
+          mcr.microsoft.com/dotnet/sdk:10.0
+          sh games/p5r/tools/build_harness_android.sh
+
+      # Opsional, isi di Settings -> Secrets and variables -> Actions:
+      # P5R_KEYSTORE_BASE64, P5R_KEYSTORE_PASSWORD, P5R_KEY_ALIAS, P5R_KEY_PASSWORD.
+      # Dengan secret ini tanda tangan APK selalu sama, jadi bisa update tanpa uninstall.
+      # Tanpa secret, dibuat kunci debug baru tiap run (APK lama harus di-uninstall dulu).
+      - name: Siapkan kunci tanda tangan
+        env:
+          KEYSTORE_BASE64: ${{ secrets.P5R_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.P5R_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.P5R_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.P5R_KEY_PASSWORD }}
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/p5r.jks"
+            {
+              echo "P5R_KEYSTORE=$HOME/.android/p5r.jks"
+              echo "P5R_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-android}"
+              echo "P5R_KEY_ALIAS=${KEY_ALIAS:-androiddebugkey}"
+              echo "P5R_KEY_PASSWORD=${KEY_PASSWORD:-${KEYSTORE_PASSWORD:-android}}"
+            } >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android \
+              -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build APK
+        run: bash games/p5r/tools/build_android.sh
+
+      # 5. Simpan hasil -------------------------------------------------------
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: p5r-apk-new
+          path: private/p5r/apk_nce/p5r.apk
+          if-no-files-found: error

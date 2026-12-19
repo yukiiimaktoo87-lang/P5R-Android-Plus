@@ -62,6 +62,9 @@ jobs:
             games/p5r/AndroidManifest.xml \
             games/p5r/tools/build_android.sh \
             games/p5r/tools/build_harness_android.sh \
+            tools/regen_overlay.py \
+            tools/shaders/present/overlay.frag \
+            runtime/src/nvn/nvn_present_spirv.inc \
             android/res/values/styles.xml \
             games/p5r/icon/res/mipmap-xxhdpi/ic_launcher.png \
             $(for n in ControlsEditor GameActivity ImportActivity Importer Lang LangId Launcher \
@@ -97,6 +100,31 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq cmake ninja-build zip unzip curl
+
+      # Tampilan tombol touch digambar oleh tools/shaders/present/overlay.frag, tapi APK hanya berisi hasil
+      # kompilasinya (runtime/src/nvn/nvn_present_spirv.inc). Tanpa langkah ini, perubahan overlay.frag TIDAK
+      # masuk ke APK dan tombol tetap bergaya lama. glslc diambil dari NDK yang baru dipasang di atas.
+      # Kalau shader error, langkah ini gagal dengan pesan dari glslc dan file .inc tidak diubah.
+      - name: Compile ulang shader tombol touch (overlay.frag)
+        working-directory: proj
+        run: |
+          glslc="$(ls -1 "$ANDROID_HOME"/ndk/*/shader-tools/*/glslc 2>/dev/null | tail -n 1 || true)"
+          if [ -z "$glslc" ]; then
+            echo "::error::glslc tidak ketemu di NDK ($ANDROID_HOME/ndk). Langkah Install paket Android SDK dan NDK harus sukses dulu."
+            exit 1
+          fi
+          echo "glslc: $glslc"
+          inc=runtime/src/nvn/nvn_present_spirv.inc
+          before="$(sha256sum "$inc" | cut -d' ' -f1)"
+          python3 tools/regen_overlay.py
+          after="$(sha256sum "$inc" | cut -d' ' -f1)"
+          echo "sebelum: $before"
+          echo "sesudah: $after"
+          if [ "$before" = "$after" ]; then
+            echo "Isi .inc sama dengan sebelumnya: zip ini sudah berisi hasil kompilasi overlay.frag yang terbaru."
+          else
+            echo "Shader tombol berubah dan sudah masuk ke build ini."
+          fi
 
       # 3. Unduh dependensi (dengan percobaan ulang dan cache) ----------------
       - name: Cache source Ryubing
